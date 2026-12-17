@@ -4,6 +4,21 @@
 
 How can a Moodle server be replaced without losing course uploads? This project separates replaceable application instances from persistent files and database records. A [CloudFormation parent](master-stack/main.yaml) coordinates ten component templates in Stockholm.
 
+## Two ways to run Moodle
+
+| | [Free Plan demo](demo/README.md) | [Multi-stack architecture](docs/runbook.md) |
+|---|---|---|
+| Purpose | Explore a five-minute guest lesson on AWS | Study how to replace application nodes while keeping course data |
+| Resources | One public EC2 instance with local PostgreSQL and encrypted storage | Private Auto Scaling nodes, ALB, EFS and RDS |
+| Lifetime | Scheduled to terminate after 110 minutes, including setup | Runs until explicitly removed and incurs ongoing charges |
+| Validation | Deployed in Stockholm. Course created and login form verified on the host. | Offline infrastructure checks and a simulated recovery drill |
+
+**[Explore the demo](demo/README.md)** · [Standalone CloudFormation template](demo/demo.yaml) · [Guest lesson source](demo/bootstrap.sh)
+
+The demo consumes AWS credits. It generates a temporary address for each deployment. The GitHub Actions deployment job targets the multi-stack architecture only.
+
+## Multi-stack architecture
+
 ![Moodle reference architecture](docs/architecture.svg)
 
 **Validation status** — The redesigned stack has been checked offline. The [original deployment](screenshots/cloudformation-stacks.png), [homepage](screenshots/moodle-home.png) and [login](screenshots/moodle-login.png) document the earlier five-stack exercise. Deployment time, availability, recovery time and throughput for this revision remain unmeasured.
@@ -27,7 +42,7 @@ bash scripts/check.sh
 
 [Deployment and recovery runbook](docs/runbook.md) · [GitHub Actions](.github/workflows/infra.yml) · [Diagram source](docs/architecture.dot)
 
-## Availability and cost
+## Multi-stack availability and cost
 
 The development profile runs one t3.medium, one Single-AZ db.t3.micro and one NAT gateway. Increasing the minimum to two nodes and enabling Multi-AZ RDS improves redundancy. The single NAT gateway remains a dependency for outbound access during replacement. The 55% CPU target can expand the fleet to four nodes. This design does not guarantee uninterrupted service.
 

@@ -101,3 +101,20 @@ for widget in dashboard['widgets']:
         assert dimension == expected[namespace], metric
 assert monitoring['RdsStorageAlarm']['Properties']['Dimensions'][0]['Name'] == 'DBInstanceIdentifier'
 print(f'{len(children)} child stack contracts, network boundaries, bootstrap syntax and dashboard metrics passed')
+
+# Keep the disposable classroom small and verify its teardown settings.
+demo = read('demo/demo.yaml')['Resources']
+assert set(demo) == {'Server', 'WebOnly'}
+server = demo['Server']['Properties']
+assert server['InstanceType'] == 't3.small'
+assert server['CreditSpecification']['CPUCredits'] == 'standard'
+assert server['InstanceInitiatedShutdownBehavior'] == 'terminate'
+assert '--on-active=110min /usr/bin/systemctl poweroff' in server['UserData']['Fn::Base64']
+disk, = server['BlockDeviceMappings']
+assert disk['Ebs']['DeleteOnTermination'] and disk['Ebs']['Encrypted']
+assert disk['Ebs']['VolumeSize'] == 10
+ingress = demo['WebOnly']['Properties']['SecurityGroupIngress']
+assert {(r['IpProtocol'], r['FromPort'], r['ToPort']) for r in ingress} == {
+    ('tcp', 80, 80), ('tcp', 443, 443)
+}
+print('Demo resource limits, teardown settings and web ports passed')

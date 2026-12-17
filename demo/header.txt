@@ -1,0 +1,41 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Disposable Moodle classroom. Uses Free Plan credits. No persistent student data.
+Parameters:
+  Network:
+    Type: AWS::EC2::VPC::Id
+  PublicSubnet:
+    Type: AWS::EC2::Subnet::Id
+  Ubuntu:
+    Type: AWS::EC2::Image::Id
+Resources:
+  WebOnly:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Network
+      GroupDescription: Classroom HTTPS and ACME validation
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0}
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
+      Tags:
+        - {Key: Name, Value: !Sub '${AWS::StackName}-web'}
+  Server:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref Ubuntu
+      InstanceType: t3.small
+      InstanceInitiatedShutdownBehavior: terminate
+      CreditSpecification: {CPUCredits: standard}
+      MetadataOptions: {HttpTokens: required, HttpPutResponseHopLimit: 1}
+      NetworkInterfaces:
+        - DeviceIndex: '0'
+          AssociatePublicIpAddress: true
+          DeleteOnTermination: true
+          GroupSet: [!Ref WebOnly]
+          SubnetId: !Ref PublicSubnet
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs: {DeleteOnTermination: true, VolumeType: gp3, VolumeSize: 10, Encrypted: true}
+      Tags:
+        - {Key: Name, Value: !Sub '${AWS::StackName}-classroom'}
+      UserData:
+        Fn::Base64: |
