@@ -1,0 +1,42 @@
+name: Moodle infrastructure
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: bash scripts/check.sh
+  deploy:
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: aws-dev
+    concurrency: moodle-dev
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 7200
+      - run: bash scripts/deploy.sh
+        env:
+          TEMPLATE_BUCKET: ${{ vars.TEMPLATE_BUCKET }}
+          HOSTED_ZONE: ${{ vars.HOSTED_ZONE }}
+          DOMAIN: ${{ vars.DOMAIN }}
+          CERTIFICATE_ARN: ${{ vars.CERTIFICATE_ARN }}
+          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+          MIN_NODES: ${{ vars.MIN_NODES }}
+          MULTI_AZ: ${{ vars.MULTI_AZ }}

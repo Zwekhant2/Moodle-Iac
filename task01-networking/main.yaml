@@ -4,11 +4,6 @@ Description: Task 1 – Networking (VPC + 4 Subnets)
 Parameters:
   ProjectName: { Type: String, Default: moodle }
   Environment: { Type: String, Default: dev, AllowedValues: [dev, test, prod] }
-  Student: { Type: String, Default: ZweLwin }
-  Course: { Type: String, Default: Practical-IaC-Deployment }
-  Implementation: { Type: String, Default: AWS }
-  Task: { Type: String, Default: Task01-Networking }
-  DeploymentType: { Type: String, Default: PoC }
 
   VpcCidr: { Type: String, Default: 10.25.92.0/22 }
   PublicSubnet1Cidr: { Type: String, Default: 10.25.92.0/24 }

@@ -4,9 +4,6 @@ Description: Task 2 – NAT Gateway (Elastic IP + NAT GW + private route)
 Parameters:
   ProjectName: { Type: String, Default: moodle }
   Environment: { Type: String, Default: dev, AllowedValues: [dev, test, prod] }
-  Student: { Type: String, Default: ZweLwin }
-  Course: { Type: String, Default: Practical-IaC-Deployment }
-  Task: { Type: String, Default: Task02-NatGateway }
 
 Resources:
   ElasticIP:

@@ -1,0 +1,45 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Shared Moodle data with a mount target per private subnet
+Parameters:
+  ProjectName: { Type: String }
+  Environment: { Type: String }
+Resources:
+  Data:
+    Type: AWS::EFS::FileSystem
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Encrypted: true
+      BackupPolicy: { Status: ENABLED }
+      FileSystemTags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-${Environment}-moodledata'
+  Nfs:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Moodle nodes only
+      VpcId:
+        Fn::ImportValue: !Sub '${ProjectName}-${Environment}-VpcId'
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 2049
+          ToPort: 2049
+          SourceSecurityGroupId:
+            Fn::ImportValue: !Sub '${ProjectName}-${Environment}-WebSgId'
+  Mount1:
+    Type: AWS::EFS::MountTarget
+    Properties:
+      FileSystemId: !Ref Data
+      SubnetId:
+        Fn::ImportValue: !Sub '${ProjectName}-${Environment}-PrivateSubnet1Id'
+      SecurityGroups: [!Ref Nfs]
+  Mount2:
+    Type: AWS::EFS::MountTarget
+    Properties:
+      FileSystemId: !Ref Data
+      SubnetId:
+        Fn::ImportValue: !Sub '${ProjectName}-${Environment}-PrivateSubnet2Id'
+      SecurityGroups: [!Ref Nfs]
+Outputs:
+  FileSystemId:
+    Value: !Ref Data

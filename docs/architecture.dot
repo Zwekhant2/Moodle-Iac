@@ -1,0 +1,24 @@
+digraph Moodle {
+ graph [rankdir=LR, bgcolor="#f7fafc", pad=0.36, nodesep=0.36, ranksep=0.58, fontname="DejaVu Sans", fontsize=17, fontcolor="#143451", labelloc=t, label="Moodle on AWS   /   eu-north-1\n "]
+ node [shape=box, style="rounded,filled", margin="0.22,0.15", color="#bfd3df", fillcolor="white", fontname="DejaVu Sans", fontsize=12, fontcolor="#123150"]
+ edge [color="#61859c", arrowsize=0.65, fontsize=10, fontname="DejaVu Sans", fontcolor="#385d74"]
+ dns [label="Route 53\nSite alias"]
+ subgraph cluster_vpc {
+  label="VPC   ·   two availability zones"; color="#a9c5d6"; style=rounded
+  alb [label="Public ALB\nACM certificate", fillcolor="#193750", fontcolor=white]
+  app [label="Private EC2 fleet\nMoodle 4.5  /  PHP 8.3\n1–4 instances", fillcolor="#00695f", fontcolor=white]
+  db [label="RDS MySQL 8.4\nOptional Multi-AZ"]
+  fs [label="EFS\nShared moodledata"]
+  nat [label="One NAT gateway\nOutbound access"]
+  alb -> app [label="HTTP"]
+  app -> db [label="SQL"]
+  app -> fs [label="NFS"]
+  app -> nat [style=dashed]
+ }
+ dns -> alb [label="HTTPS"]
+ app -> s3 [label="Nightly"]
+ s3 [label="S3 archive\nCourse files"]
+ ops [label="CloudWatch + SNS\nTarget, CPU and storage alerts"]
+ app -> ops [style=dashed]
+ db -> ops [style=dashed]
+}

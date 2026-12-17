@@ -1,17 +1,9 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Task 3 – Security Groups (ALB, Web, RDS, Bastion)
+Description: Task 3 – Security Groups (ALB, Web, RDS)
 
 Parameters:
   ProjectName: { Type: String, Default: moodle }
   Environment: { Type: String, Default: dev, AllowedValues: [dev, test, prod] }
-  Student: { Type: String, Default: ZweLwin }
-  Course: { Type: String, Default: Practical-IaC-Deployment }
-  Task: { Type: String, Default: Task03-SecurityGroups }
-  AllowedSshCidr:
-    Type: String
-    Default: 0.0.0.0/0
-    Description: CIDR allowed to SSH to the bastion host (restrict in production)
-
 Resources:
   AlbSecurityGroup:
     Type: AWS::EC2::SecurityGroup
@@ -37,18 +29,14 @@ Resources:
   WebSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Web server - allow HTTP from internet and SSH from bastion
+      GroupDescription: Web server - allow HTTP from ALB
       VpcId:
         Fn::ImportValue: !Sub "${ProjectName}-${Environment}-VpcId"
       SecurityGroupIngress:
         - IpProtocol: tcp
           FromPort: 80
           ToPort: 80
-          CidrIp: 0.0.0.0/0
-        - IpProtocol: tcp
-          FromPort: 22
-          ToPort: 22
-          SourceSecurityGroupId: !Ref BastionSecurityGroup
+          SourceSecurityGroupId: !Ref AlbSecurityGroup
       Tags:
         - Key: Name
           Value: !Sub "${ProjectName}-${Environment}-web-sg"
@@ -72,23 +60,6 @@ Resources:
         - Key: Project
           Value: !Ref ProjectName
 
-  BastionSecurityGroup:
-    Type: AWS::EC2::SecurityGroup
-    Properties:
-      GroupDescription: Bastion - allow SSH from allowed CIDR
-      VpcId:
-        Fn::ImportValue: !Sub "${ProjectName}-${Environment}-VpcId"
-      SecurityGroupIngress:
-        - IpProtocol: tcp
-          FromPort: 22
-          ToPort: 22
-          CidrIp: !Ref AllowedSshCidr
-      Tags:
-        - Key: Name
-          Value: !Sub "${ProjectName}-${Environment}-bastion-sg"
-        - Key: Project
-          Value: !Ref ProjectName
-
 Outputs:
   AlbSgId:
     Value: !Ref AlbSecurityGroup
@@ -104,8 +75,3 @@ Outputs:
     Value: !Ref RdsSecurityGroup
     Export:
       Name: !Sub "${ProjectName}-${Environment}-RdsSgId"
-
-  BastionSgId:
-    Value: !Ref BastionSecurityGroup
-    Export:
-      Name: !Sub "${ProjectName}-${Environment}-BastionSgId"

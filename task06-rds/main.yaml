@@ -4,24 +4,16 @@ Description: Task 6 – RDS MySQL 8 in private subnet
 Parameters:
   ProjectName: { Type: String, Default: moodle }
   Environment: { Type: String, Default: dev, AllowedValues: [dev, test, prod] }
-  Student: { Type: String, Default: ZweLwin }
-  Course: { Type: String, Default: Practical-IaC-Deployment }
-  Task: { Type: String, Default: Task06-RDS }
   DBInstanceClass:
     Type: String
     Default: db.t3.micro
   DBName:
     Type: String
     Default: moodle
+    AllowedValues: [moodle]
   DBUsername:
     Type: String
     Default: moodleadmin
-    NoEcho: true
-  DBPassword:
-    Type: String
-    NoEcho: true
-    MinLength: 8
-    Description: RDS master password (min 8 characters)
   MultiAZ:
     Type: String
     Default: "false"
@@ -44,14 +36,16 @@ Resources:
   DBInstance:
     Type: AWS::RDS::DBInstance
     DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
     Properties:
       DBInstanceIdentifier: !Sub "${ProjectName}-${Environment}-db"
       DBInstanceClass: !Ref DBInstanceClass
       Engine: mysql
-      EngineVersion: "8.0"
+      EngineVersion: "8.4"
       DBName: !Ref DBName
       MasterUsername: !Ref DBUsername
-      MasterUserPassword: !Ref DBPassword
+      ManageMasterUserPassword: true
+      PubliclyAccessible: false
       DBSubnetGroupName: !Ref DBSubnetGroup
       VPCSecurityGroups:
         - Fn::ImportValue: !Sub "${ProjectName}-${Environment}-RdsSgId"
@@ -70,6 +64,10 @@ Resources:
           Value: !Ref Environment
 
 Outputs:
+  DBSecret:
+    Value: !GetAtt DBInstance.MasterUserSecret.SecretArn
+  DBUsername:
+    Value: !Ref DBUsername
   DBEndpoint:
     Value: !GetAtt DBInstance.Endpoint.Address
     Export:

@@ -1,142 +1,175 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Task 7 – EC2 Instance with Moodle 4.x (LAMP on Ubuntu 22.04, public subnet)
-
+Description: Private Moodle nodes, shared installation and nightly file archive
 Parameters:
-  ProjectName: { Type: String, Default: moodle }
-  Environment: { Type: String, Default: dev, AllowedValues: [dev, test, prod] }
-  Student: { Type: String, Default: ZweLwin }
-  Course: { Type: String, Default: Practical-IaC-Deployment }
-  Task: { Type: String, Default: Task07-EC2-Moodle }
-  KeyPairName:
-    Type: AWS::EC2::KeyPair::KeyName
-    Description: EC2 key pair for SSH access
-  InstanceType:
-    Type: String
-    Default: t3.micro
-  DBEndpoint:
-    Type: String
-    Description: RDS endpoint from task06 stack output
-  DBName:
-    Type: String
-    Default: moodle
-  DBUsername:
-    Type: String
-    Default: moodleadmin
-  DBPassword:
-    Type: String
-    NoEcho: true
-    Description: Must match task06 DBPassword
-  LatestAmiId:
+  ProjectName: { Type: String }
+  Environment: { Type: String }
+  RoleName: { Type: String }
+  FileSystemId: { Type: String }
+  DBEndpoint: { Type: String }
+  DBSecret: { Type: String }
+  TargetGroup: { Type: String }
+  Bucket: { Type: String }
+  Domain: { Type: String, AllowedPattern: '[a-z0-9][a-z0-9.-]+[a-z0-9]' }
+  AlertEmail: { Type: String, AllowedPattern: '[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+' }
+  MinNodes: { Type: Number, AllowedValues: [1, 2] }
+  Image:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Default: /aws/service/canonical/ubuntu/server/22.04/stable/current/amd64/hvm/ebs-gp2/ami-id
-    Description: Latest Ubuntu 22.04 LTS AMI (resolved automatically per region)
-
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
 Resources:
-  MoodleInstance:
-    Type: AWS::EC2::Instance
+  Admin:
+    Type: AWS::SecretsManager::Secret
     Properties:
-      InstanceType: !Ref InstanceType
-      KeyName: !Ref KeyPairName
-      ImageId: !Ref LatestAmiId
-      SubnetId:
-        Fn::ImportValue: !Sub "${ProjectName}-${Environment}-PublicSubnet1Id"
-      SecurityGroupIds:
-        - Fn::ImportValue: !Sub "${ProjectName}-${Environment}-WebSgId"
-      IamInstanceProfile:
-        Fn::ImportValue: !Sub "${ProjectName}-${Environment}-Ec2InstanceProfileName"
-      BlockDeviceMappings:
-        - DeviceName: /dev/sda1
-          Ebs:
-            VolumeSize: 20
-            VolumeType: gp3
-            Encrypted: true
-      UserData:
-        Fn::Base64: !Sub |
-          #!/bin/bash
-          set -e
-          export DEBIAN_FRONTEND=noninteractive
-
-          apt-get update -y
-          apt-get upgrade -y
-
-          apt-get install -y apache2 php8.1 php8.1-mysql php8.1-xml php8.1-mbstring \
-            php8.1-curl php8.1-zip php8.1-gd php8.1-intl php8.1-soap \
-            libapache2-mod-php8.1 mysql-client unzip wget
-
-          a2enmod rewrite
-          systemctl enable apache2
-          systemctl start apache2
-
-          sed -i 's/^upload_max_filesize.*/upload_max_filesize = 128M/' /etc/php/8.1/apache2/php.ini
-          sed -i 's/^post_max_size.*/post_max_size = 128M/' /etc/php/8.1/apache2/php.ini
-          sed -i 's/^max_execution_time.*/max_execution_time = 300/' /etc/php/8.1/apache2/php.ini
-
-          cd /var/www/html
-          wget -q https://download.moodle.org/stable405/moodle-latest-405.tgz
-          tar -xzf moodle-latest-405.tgz
-          rm -f moodle-latest-405.tgz
-
-          mkdir -p /var/moodledata
-          chown -R www-data:www-data /var/www/html/moodle /var/moodledata
-          chmod -R 755 /var/www/html/moodle
-          chmod -R 770 /var/moodledata
-
-          cat > /etc/apache2/sites-available/moodle.conf << 'APACHEEOF'
-          <VirtualHost *:80>
-            DocumentRoot /var/www/html/moodle
-            <Directory /var/www/html/moodle>
-              AllowOverride All
-              Require all granted
-            </Directory>
-          </VirtualHost>
-          APACHEEOF
-
-          a2dissite 000-default
-          a2ensite moodle
-          systemctl restart apache2
-
-          php /var/www/html/moodle/admin/cli/install.php \
-            --wwwroot="http://$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4)/moodle" \
-            --dataroot=/var/moodledata \
-            --dbtype=mysqli \
-            --dbhost=${DBEndpoint} \
-            --dbname=${DBName} \
-            --dbuser=${DBUsername} \
-            --dbpass=${DBPassword} \
-            --fullname="Moodle LMS" \
-            --shortname="moodle" \
-            --adminuser=admin \
-            --adminpass=Admin1234! \
-            --adminemail=admin@example.com \
-            --non-interactive \
-            --agree-license
-
-          chown -R www-data:www-data /var/www/html/moodle
-
-          wget -q https://s3.amazonaws.com/amazoncloudwatch-agent/ubuntu/amd64/latest/amazon-cloudwatch-agent.deb
-          dpkg -i amazon-cloudwatch-agent.deb || true
-          systemctl enable amazon-cloudwatch-agent || true
-
-      Tags:
-        - Key: Name
-          Value: !Sub "${ProjectName}-${Environment}-moodle-web"
-        - Key: Project
-          Value: !Ref ProjectName
-        - Key: Environment
-          Value: !Ref Environment
-        - Key: Role
-          Value: web
-
+      GenerateSecretString: { PasswordLength: 32, RequireEachIncludedType: true }
+  Application:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      GenerateSecretString: { PasswordLength: 40, ExcludePunctuation: true }
+  Access:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: moodle-runtime
+      Roles: [!Ref RoleName]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: cloudformation:SignalResource
+            Resource: !Ref AWS::StackId
+          - Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: [!Ref Admin, !Ref Application, !Ref DBSecret]
+          - Effect: Allow
+            Action: [s3:PutObject, s3:AbortMultipartUpload]
+            Resource: !Sub 'arn:${AWS::Partition}:s3:::${Bucket}/backups/*'
+  Launch:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId: !Ref Image
+        InstanceType: t3.medium
+        MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 1 }
+        IamInstanceProfile:
+          Name:
+            Fn::ImportValue: !Sub '${ProjectName}-${Environment}-Ec2InstanceProfileName'
+        SecurityGroupIds:
+          - Fn::ImportValue: !Sub '${ProjectName}-${Environment}-WebSgId'
+        BlockDeviceMappings:
+          - DeviceName: /dev/sda1
+            Ebs: { VolumeType: gp3, VolumeSize: 24, Encrypted: true, DeleteOnTermination: true }
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive AWS_DEFAULT_REGION=${AWS::Region}
+            apt-get -o Acquire::Retries=5 update
+            apt-get install -y apache2 libapache2-mod-php php-cli php-mysql php-xml php-mbstring php-curl php-zip php-gd php-intl php-soap php-bcmath nfs-common unzip jq mysql-client cron
+            curl -fsSL --retry 4 https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/aws.zip
+            unzip -q /tmp/aws.zip -d /tmp
+            /tmp/aws/install
+            id=$(cat /var/lib/cloud/data/instance-id)
+            signal() {
+              aws cloudformation signal-resource --stack-name '${AWS::StackName}' --logical-resource-id Fleet --unique-id "$id" --status "$1"
+            }
+            trap 'signal FAILURE' ERR
+            mkdir -p /mnt/shared
+            echo '${FileSystemId}.efs.${AWS::Region}.amazonaws.com:/ /mnt/shared nfs4 nfsvers=4.1,hard,_netdev,noresvport 0 0' >> /etc/fstab
+            for i in {1..20}; do mount /mnt/shared && break; sleep 10; done
+            mountpoint -q /mnt/shared
+            install -d -o www-data -g www-data -m 770 /mnt/shared/data
+            curl -fsSL --retry 4 https://download.moodle.org/download.php/direct/stable405/moodle-latest-405.tgz -o /tmp/moodle.tgz
+            tar -xzf /tmp/moodle.tgz -C /var/www
+            cd /var/www/moodle
+            echo 'max_input_vars=5000' | tee /etc/php/8.3/{apache2,cli}/conf.d/99-moodle.ini
+            secret() { aws secretsmanager get-secret-value --secret-id "$1" --query SecretString --output text; }
+            app=$(secret '${Application}')
+            umask 027
+            cat >config.php <<PHP
+            <?php
+            unset(\$CFG);
+            global \$CFG;
+            \$CFG = new stdClass();
+            \$CFG->dbtype = 'mysqli';
+            \$CFG->dblibrary = 'native';
+            \$CFG->dbhost = '${DBEndpoint}';
+            \$CFG->dbname = 'moodle';
+            \$CFG->dbuser = 'moodleapp';
+            \$CFG->dbpass = '$app';
+            \$CFG->prefix = 'mdl_';
+            \$CFG->dboptions = ['dbcollation' => 'utf8mb4_unicode_ci'];
+            \$CFG->wwwroot = 'https://${Domain}';
+            \$CFG->sslproxy = true;
+            \$CFG->dataroot = '/mnt/shared/data';
+            require_once(__DIR__ . '/lib/setup.php');
+            PHP
+            chgrp www-data config.php
+            (
+              flock -w 900 9
+              if ! test -f /mnt/shared/installed; then
+                root=$(secret '${DBSecret}')
+                MYSQL_PWD=$(jq -r .password <<<"$root") mysql -h '${DBEndpoint}' -u "$(jq -r .username <<<"$root")" <<SQL
+            CREATE USER IF NOT EXISTS 'moodleapp'@'%' IDENTIFIED BY '$app';
+            GRANT ALL PRIVILEGES ON moodle.* TO 'moodleapp'@'%';
+            SQL
+                sudo -u www-data php admin/cli/install_database.php --agree-license --fullname='Moodle LMS' --shortname=Moodle --adminuser=admin --adminpass="$(secret '${Admin}')" --adminemail='${AlertEmail}'
+                touch /mnt/shared/installed
+              fi
+            ) 9>/mnt/shared/install.lock
+            sudo -u www-data php admin/cli/check_database_schema.php
+            sed -i 's|/var/www/html|/var/www/moodle|' /etc/apache2/sites-available/000-default.conf
+            echo '<?php http_response_code(is_dir("/mnt/shared/data") ? 200 : 503);' >ready.php
+            chmod 644 ready.php
+            systemctl restart apache2
+            cat >/usr/local/sbin/archive-moodle <<'SCRIPT'
+            #!/bin/bash
+            set -euo pipefail
+            mountpoint -q /mnt/shared
+            exec 9>/mnt/shared/archive.lock
+            flock -n 9 || exit 0
+            day=$(date -u +%F)
+            test ! -f "/mnt/shared/archive-$day" || exit 0
+            tar -C /mnt/shared/data -czf - filedir | /usr/local/bin/aws s3 cp - "s3://${Bucket}/backups/$day.tar.gz" --region ${AWS::Region}
+            touch "/mnt/shared/archive-$day"
+            SCRIPT
+            chmod 750 /usr/local/sbin/archive-moodle
+            echo '* * * * * www-data /usr/bin/php /var/www/moodle/admin/cli/cron.php >/dev/null' >/etc/cron.d/moodle
+            echo '15 2 * * * root /usr/local/sbin/archive-moodle' >>/etc/cron.d/moodle
+            curl -fsS localhost/ready.php
+            signal SUCCESS
+  Fleet:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    DependsOn: Access
+    CreationPolicy:
+      ResourceSignal:
+        Count: !Ref MinNodes
+        Timeout: PT30M
+    UpdatePolicy:
+      AutoScalingRollingUpdate:
+        MinInstancesInService: 1
+        MaxBatchSize: 1
+        WaitOnResourceSignals: true
+        PauseTime: PT30M
+    Properties:
+      MinSize: !Ref MinNodes
+      MaxSize: '4'
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 1800
+      VPCZoneIdentifier:
+        - Fn::ImportValue: !Sub '${ProjectName}-${Environment}-PrivateSubnet1Id'
+        - Fn::ImportValue: !Sub '${ProjectName}-${Environment}-PrivateSubnet2Id'
+      LaunchTemplate:
+        LaunchTemplateId: !Ref Launch
+        Version: !GetAtt Launch.LatestVersionNumber
+      TargetGroupARNs: [!Ref TargetGroup]
+  Scale:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      PolicyType: TargetTrackingScaling
+      AutoScalingGroupName: !Ref Fleet
+      TargetTrackingConfiguration:
+        TargetValue: 55
+        PredefinedMetricSpecification: { PredefinedMetricType: ASGAverageCPUUtilization }
 Outputs:
-  MoodleInstanceId:
-    Value: !Ref MoodleInstance
-    Export:
-      Name: !Sub "${ProjectName}-${Environment}-MoodleInstanceId"
-
-  MoodlePublicIp:
-    Value: !GetAtt MoodleInstance.PublicIp
-    Export:
-      Name: !Sub "${ProjectName}-${Environment}-MoodlePublicIp"
-
-  MoodleUrl:
-    Value: !Sub "http://${MoodleInstance.PublicIp}/moodle"
+  GroupName:
+    Value: !Ref Fleet
+  AdminSecret:
+    Value: !Ref Admin

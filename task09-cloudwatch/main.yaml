@@ -4,9 +4,9 @@ Description: Task 9 – CloudWatch Monitoring (dashboard + CPU alarms + SNS topi
 Parameters:
   ProjectName: { Type: String, Default: moodle }
   Environment: { Type: String, Default: dev, AllowedValues: [dev, test, prod] }
-  Student: { Type: String, Default: ZweLwin }
-  Course: { Type: String, Default: Practical-IaC-Deployment }
-  Task: { Type: String, Default: Task09-CloudWatch }
+  AlbFullName: { Type: String }
+  TargetFullName: { Type: String }
+  GroupName: { Type: String }
   AlertEmail:
     Type: String
     Default: admin@example.com
@@ -30,6 +30,26 @@ Resources:
         - Key: Environment
           Value: !Ref Environment
 
+  NoHealthyTargets:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Check target health, bootstrap signals and EFS mounts
+      Namespace: AWS/ApplicationELB
+      MetricName: HealthyHostCount
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !Ref AlbFullName
+        - Name: TargetGroup
+          Value: !Ref TargetFullName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+
   WebCpuHighAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
@@ -38,9 +58,8 @@ Resources:
       Namespace: AWS/EC2
       MetricName: CPUUtilization
       Dimensions:
-        - Name: InstanceId
-          Value:
-            Fn::ImportValue: !Sub "${ProjectName}-${Environment}-MoodleInstanceId"
+        - Name: AutoScalingGroupName
+          Value: !Ref GroupName
       Statistic: Average
       Period: 300
       EvaluationPeriods: 2
@@ -75,15 +94,15 @@ Resources:
     Type: AWS::CloudWatch::Dashboard
     Properties:
       DashboardName: !Sub "${ProjectName}-${Environment}-dashboard"
-      DashboardBody: !Sub
-        - |
+      DashboardBody: !Sub |
           {
             "widgets": [
               {
                 "type": "metric",
                 "properties": {
+                  "region": "${AWS::Region}",
                   "title": "Web Server CPU",
-                  "metrics": [["AWS/EC2","CPUUtilization","InstanceId","${WebInstanceId}"]],
+                  "metrics": [["AWS/EC2","CPUUtilization","AutoScalingGroupName","${GroupName}"]],
                   "period": 300,
                   "stat": "Average",
                   "view": "timeSeries"
@@ -92,10 +111,11 @@ Resources:
               {
                 "type": "metric",
                 "properties": {
+                  "region": "${AWS::Region}",
                   "title": "Web Server Network In/Out",
                   "metrics": [
-                    ["AWS/EC2","NetworkIn","InstanceId","${WebInstanceId}"],
-                    ["AWS/EC2","NetworkOut","InstanceId","${WebInstanceId}"]
+                    ["AWS/EC2","NetworkIn","AutoScalingGroupName","${GroupName}"],
+                    ["AWS/EC2","NetworkOut","AutoScalingGroupName","${GroupName}"]
                   ],
                   "period": 300,
                   "stat": "Average",
@@ -105,6 +125,7 @@ Resources:
               {
                 "type": "metric",
                 "properties": {
+                  "region": "${AWS::Region}",
                   "title": "RDS Free Storage (bytes)",
                   "metrics": [["AWS/RDS","FreeStorageSpace","DBInstanceIdentifier","${ProjectName}-${Environment}-db"]],
                   "period": 300,
@@ -115,6 +136,7 @@ Resources:
               {
                 "type": "metric",
                 "properties": {
+                  "region": "${AWS::Region}",
                   "title": "RDS CPU",
                   "metrics": [["AWS/RDS","CPUUtilization","DBInstanceIdentifier","${ProjectName}-${Environment}-db"]],
                   "period": 300,
@@ -124,9 +146,6 @@ Resources:
               }
             ]
           }
-        - WebInstanceId:
-            Fn::ImportValue: !Sub "${ProjectName}-${Environment}-MoodleInstanceId"
-
 Outputs:
   AlertTopicArn:
     Value: !Ref AlertTopic

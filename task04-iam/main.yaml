@@ -1,12 +1,9 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Task 4 – IAM Role and Instance Profile for EC2 (CloudWatch + SSM)
+Description: Task 4 – IAM Role and Instance Profile for EC2 (SSM)
 
 Parameters:
   ProjectName: { Type: String, Default: moodle }
   Environment: { Type: String, Default: dev, AllowedValues: [dev, test, prod] }
-  Student: { Type: String, Default: ZweLwin }
-  Course: { Type: String, Default: Practical-IaC-Deployment }
-  Task: { Type: String, Default: Task04-IAM }
 
 Resources:
   Ec2Role:
@@ -21,22 +18,7 @@ Resources:
               Service: ec2.amazonaws.com
             Action: sts:AssumeRole
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy
         - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
-      Policies:
-        - PolicyName: S3MoodleDataAccess
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              - Effect: Allow
-                Action:
-                  - s3:GetObject
-                  - s3:PutObject
-                  - s3:DeleteObject
-                  - s3:ListBucket
-                Resource:
-                  - !Sub "arn:aws:s3:::${ProjectName}-${Environment}-data/*"
-                  - !Sub "arn:aws:s3:::${ProjectName}-${Environment}-data"
       Tags:
         - Key: Project
           Value: !Ref ProjectName
@@ -51,6 +33,8 @@ Resources:
         - !Ref Ec2Role
 
 Outputs:
+  RoleName:
+    Value: !Ref Ec2Role
   Ec2RoleArn:
     Value: !GetAtt Ec2Role.Arn
     Export:
